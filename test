@@ -1,0 +1,48 @@
+int is_triangle_line_intersection (triangle_t triangle, line_t line) {
+    /*plane can be expressed by only a point on the plane and the normal, both we can fetch from the triangle :)*/
+    
+    /*PROBLEMA: IL LATO A-C DEVE ESSERE IL LATO PIU LUNGO DEL TRIANGOLO*/
+
+    /*computing line - trinagle plane intersection*/
+    vec3d_t plane_point = triangle.a;
+    vec3d_t plane_normal = triangle.normal;
+    double distance, b;
+    vec3d_t intersection;
+
+    /*A - plane and line intersect?*/
+    if ((b = dot(line.direction, plane_normal)) != 0) {
+        distance = dot(sub(plane_point, line.origin), plane_normal) / b;
+        vec3d_t intersection = sum(line.origin, scalar_mult(line.direction, distance)); 
+        /*A - yes*/
+
+        /*intersection is inside triangle?*/
+        /*v,u ortho base for the triangle*/
+        int ab;
+        if (ab = norm(sub(triangle.c, triangle.a)) > norm(sub(triangle.a, triangle.b))) {
+            vec3d_t v = normalize(sub(triangle.c, triangle.a));
+            vec3d_t u = normalize(vec(v, triangle.normal));
+            double intersection_v = dot(sub(intersection, triangle.a), v);
+            double intersection_u = dot(sub(intersection, triangle.a), u);
+            double change_v = dot(sub(triangle.b, triangle.a), v);
+
+            if (intersection_v > 0 && intersection_v < change_v) {
+            double B_u = dot(sub(triangle.b, triangle.a), u);
+            double B_v = dot(sub(triangle.b, triangle.a), v);
+            double C_v = dot(sub(triangle.c, triangle.a), v);
+            if (intersection_u > 0 && intersection_u < ((B_u / B_v) * intersection_v) )
+                return 1;   /*line and triangle intersect*/
+        }
+        if (intersection_v >= change_v && intersection_v < norm(sub(triangle.c, triangle.a))) {
+            double B_u = dot(sub(triangle.b, triangle.a), u);
+            double B_v = dot(sub(triangle.b, triangle.a), v);
+            double C_v = dot(sub(triangle.c, triangle.a), v);
+            if (intersection_u > 0 && intersection_u < ((-(B_u / (C_v - B_v)) * intersection_v)+ B_u) ) {
+                return 1;
+            }   
+        }
+        }
+        
+    }
+    /*A - no*/
+    return 0;
+}

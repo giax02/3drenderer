@@ -11,6 +11,9 @@
 #include <locale.h>
 #include <string.h>
 #include <math.h>
+#include <fcntl.h>
+#include "types.h"
+#include <time.h>
 
 #define TITLE "Simple 3d renderer - Giacomo Leandrini"
 #define HEIGTH 480  /*for non terminal-rendered version which this version is not*/
@@ -36,67 +39,13 @@ int dynamic_shade_intensity = 1;
 /*distance between rays focus and screen*/
 int focus_distance = 10; /*absolute value*/
 
-typedef struct vec3d vec3d_t;
-typedef struct sphere sphere_t;
-typedef struct line line_t;
-typedef struct triangle triangle_t;
- 
-/*  Vector 
-*            z       y
-*            |      /
-*            |     /
-*   vec3d.z->..........o vec3d
-*            |   / . / .
-*  vec3d.y---|->.  /   .
-*            | / /     .
-*            |/________._________x
-*           O          ^vec3d.x
-*/
-struct vec3d {
-    double x;
-    double y;
-    double z;
-};
 
-struct triangle {
-    vec3d_t a;
-    vec3d_t b;
-    vec3d_t c;
-    vec3d_t normal;
-};
-
-/*a line, used for rays*/
-/*a line is a set of points p : p = origin + l*direction*/
-struct line {
-    vec3d_t direction;
-    vec3d_t origin;
-};
-
-/*a function defined sphere*/
-struct sphere {
-    vec3d_t center;
-    double radius;
-};
-
-
-
-/*  Camera    ____________
-             |\          /|
-             | \   o   /  |
-  Origin---->|_\___/__/___| ______________
-              \ \ / /   /               /
-               \\///                   / Focus distance
-                o<--focus point_______/_
-*/
-struct camera {
-    vec3d_t origin;
-    double pitch; /*"physical" distance between each pixelé*/
-    double focus_distance;
-};
 
 /*defining one arbitrary sphere to draw*/
     const vec3d_t centro_sfera = {30, 30, 30};
     sphere_t sfera1 = {centro_sfera, 25};
+
+triangle_t * stl_parse(int);
 
 /*dot product*/
 static double dot (vec3d_t a, vec3d_t b) {
@@ -111,6 +60,8 @@ static vec3d_t vec (vec3d_t a, vec3d_t b) {
     res.z = (a.x*b.y) - (a.y*b.x);
     return res;
 }
+
+
 
 /*writes the buffer onto the stdscr (the actual screen)*/
 void print_buffer (WINDOW * buf) {
@@ -153,7 +104,7 @@ static vec3d_t sub (vec3d_t a, vec3d_t b) {
     return res;
 }
 
-static vec3d_t scalar_mult (vec3d_t a, double b) {
+static vec3d_t scalar_mult (vec3d_t a, float b) {
     vec3d_t res;
     res.x = a.x * b;
     res.y = a.y * b;
@@ -170,8 +121,8 @@ static vec3d_t sum (vec3d_t a, vec3d_t b) {
     return res;
 }
 /*norm of a vector (the length, in 3d)*/
-double norm (vec3d_t a) {
-    return sqrt(pow(a.x, 2) + pow(a.y, 2) + pow(a.z, 2));
+float norm (vec3d_t a) {
+    return (float) sqrt(pow(a.x, 2) + pow(a.y, 2) + pow(a.z, 2));
 }
 
 /*Line-sphere intersection calculator*/
@@ -217,6 +168,8 @@ void terminal_render_sphere_ortho (WINDOW * buf, int maxx, int maxy, sphere_t sf
     return;
 }
 
+
+
 /*line-triangle intersection calculator, made completely from scratch. I came up myself with this implementation*/
 /*Source for the formulas: https://en.wikipedia.org/wiki/Line%E2%80%93plane_intersection*/
 int is_triangle_line_intersection (triangle_t triangle, line_t line) {
@@ -239,24 +192,31 @@ int is_triangle_line_intersection (triangle_t triangle, line_t line) {
         /*intersection is inside triangle?*/
         /*v,u ortho base for the triangle*/
         vec3d_t v = normalize(sub(triangle.c, triangle.a));
-        vec3d_t alpha = sum(triangle.a, scalar_mult(v, dot(v, sub(triangle.b, triangle.a))));
         vec3d_t u = normalize(vec(v, triangle.normal));
 
         /*ok so now we have a orthogonal base for the triangle with origin in A point*/
         /*formed by v' and u' versors. We can check if the point lies inside the trinagle if his u coordinate is lower than the line function given by B-A and C-B */
         /*now, at v = B-A dot v' the upper bound function changes from rising to falling*/
-        double intersection_v = dot(sub(intersection, triangle.a), v);
-        double intersection_u = dot(sub(intersection, triangle.a), u);
+        vec3d_t a = sub(intersection, triangle.a);
+        double intersection_v = dot(a, v);
+        double intersection_u = dot(a, u);
+
         double change_v = dot(v, sub(triangle.b, triangle.a));
 
         if (intersection_v > 0 && intersection_v < change_v) {
-            double B_u = dot(sub(triangle.b, triangle.a), u);
-            double B_v = dot(sub(triangle.b, triangle.a), v);
+            vec3d_t tmp = sub(triangle.b, triangle.a);
+            double B_u = dot(tmp, u);
+            double B_v = dot(tmp, v);
             double C_v = dot(sub(triangle.c, triangle.a), v);
             if (intersection_u > 0 && intersection_u < ((B_u / B_v) * intersection_v) )
                 return 1;   /*line and triangle intersect*/
-        if (intersection_v >= change_v && intersection_v < norm(sub(triangle.c, triangle.a)))
-            if (intersection_u > 0 && intersection_u < ((-(B_u / (C_v - B_v)) * intersection_v)+ B_u) ) {
+        }
+        if (intersection_v >= change_v && intersection_v < norm(sub(triangle.c, triangle.a))){
+            vec3d_t tmp = sub(triangle.b, triangle.a);
+            double B_u = dot(tmp, u);
+            double B_v = dot(tmp, v);
+            double C_v = dot(sub(triangle.c, triangle.a), v);
+            if (intersection_u > 0 && intersection_u < ((-(B_u / (C_v - B_v)) * intersection_v)+ B_u + (B_u / (C_v - B_v))*B_v ) ) {
                 return 1;
             }   
         }
@@ -282,7 +242,7 @@ void render_sphere_ortho (sphere_t sfera, SDL_Texture * tex) {
     void *pixels;
     int pitch;
     SDL_LockTexture(tex, NULL, &pixels, &pitch);
-
+    printf("locked texture\n");
     vec3d_t intersection, shading_normal;
     vec3d_t light = {1, -1, -1};
     Uint32 *buf = (Uint32*)pixels;
@@ -297,7 +257,39 @@ void render_sphere_ortho (sphere_t sfera, SDL_Texture * tex) {
         }
     
     SDL_UnlockTexture(tex);
+    printf("unlocked texture\n");
+    return;
+}
 
+void render_triangles (triangle_t * triangle, int ntriangoli, SDL_Texture * tex) {
+
+    void *pixels;
+    int pitch;
+    SDL_LockTexture(tex, NULL, &pixels, &pitch);
+
+    vec3d_t light = {-1, 0, 0};
+    uint32_t *buf = (uint32_t*)pixels;
+    int i = 0;
+    /*
+    while (i < ((HEIGTH * pitch))) {
+        ((uint8_t *)buf)[i    ] = 0xE0;
+        ((uint8_t *)buf)[i + 1] = 0xd3; //G
+        ((uint8_t *)buf)[i + 2] = 0xb7; //R
+        ((uint8_t *)buf)[i + 3] = 0xdc; //B
+        i += 4;
+    }*/
+    for(int i = 0; i < ntriangoli; i++) {
+        for (int x = 0; x < WIDTH; x++) {   /*x coordinate*/
+            for (int y = 0; y < HEIGTH; y++) {    /*y coordinate*/
+                line_t ray = {{0, 1, 0}, {(x * pixel_pitch), 0, (y * pixel_pitch)}}; /*defining the ray to be casted*/
+                if (is_triangle_line_intersection(triangle[i], ray)) {  /*does it intersect the sphere?*/
+                    uint8_t shade = (double) map(dot(triangle[i].normal, light), -(norm(triangle[i].normal)*norm(light)), norm(triangle[i].normal)*norm(light), 0, 255);
+                    buf[(HEIGTH - y) * (pitch/4) + x] = 0xFF000000 | (((uint8_t) shade) << 16) | (((uint8_t) shade) << 8) | ((uint8_t) shade);
+                }
+            }
+        }
+    }
+    SDL_UnlockTexture(tex);
     return;
 }
 
@@ -307,26 +299,52 @@ void render_triangle (triangle_t triangle, SDL_Texture * tex) {
     int pitch;
     SDL_LockTexture(tex, NULL, &pixels, &pitch);
 
-    vec3d_t light = {1, -1, -1};
-    Uint32 *buf = (Uint32*)pixels;
-    memset(buf, 0xFF000000, pitch * HEIGTH);
+    vec3d_t light = {-1, 0, 0};
+    uint32_t *buf = (uint32_t*)pixels;
+    int i = 0;
+    /*
+    while (i < ((HEIGTH * pitch))) {
+        ((uint8_t *)buf)[i    ] = 0xE0;
+        ((uint8_t *)buf)[i + 1] = 0xd3; //G
+        ((uint8_t *)buf)[i + 2] = 0xb7; //R
+        ((uint8_t *)buf)[i + 3] = 0xdc; //B
+        i += 4;
+    }*/
     for (int x = 0; x < WIDTH; x++) /*x coordinate*/
         for (int y = 0; y < HEIGTH; y++) {    /*y coordinate*/
             line_t ray = {{0, 1, 0}, {(x * pixel_pitch), 0, (y * pixel_pitch)}}; /*defining the ray to be casted*/
             if (is_triangle_line_intersection(triangle, ray)) {  /*does it intersect the sphere?*/
-                buf[(HEIGTH - y) * (pitch/4) + x] = 0xFFFFFFFF;
+                uint8_t shade = (double) map(dot(triangle.normal, light), -(norm(triangle.normal)*norm(light)), norm(triangle.normal)*norm(light), 0, 255);
+                buf[(HEIGTH - y) * (pitch/4) + x] = 0xFF000000 | (((uint8_t) shade) << 16) | (((uint8_t) shade) << 8) | ((uint8_t) shade);
             }
         }
     SDL_UnlockTexture(tex);
     return;
 }
 
+void draw_axis_ticks (SDL_Renderer * ren) {
+    int x = 0;
+    int ticklen = (int)(10/pixel_pitch);
+    while (x < WIDTH) {
+        SDL_RenderDrawLine(ren, x, HEIGTH,x, HEIGTH-ticklen);
+        x+= ticklen;
+    }
+    int y = HEIGTH - 1;
+    while (y > 0) {
+        SDL_RenderDrawLine(ren, 0, y,ticklen, y);
+        y-= ticklen;
+    }
+}
+triangle_t * triangoli;
+int ntriangoli;
 /*pixel intesity map*/
 int main (int argc, char *argv[]) {
 
     /*printing stdout title*/
     printf("%s\n", TITLE);
     
+    int fd = open("scimmiared.stl", O_RDWR);
+    triangoli = stl_parse(fd);
     #ifdef TERMINAL_MODE_TOO
      if (argc  <= 1) {
         printf("Usage: 3drenderer dynamic_shade_intensity\n");
@@ -360,11 +378,16 @@ int main (int argc, char *argv[]) {
     int running = 1;
     SDL_Event e;
 
-    vec3d_t a = {0, 10, 0};
-    vec3d_t b = {30, 10, 30};
-    vec3d_t c = {10, 10, 40};
-    vec3d_t norm = vec(sub(b, a), sub(c, a));
+    vec3d_t a = {70, 0, 35};
+    vec3d_t b = {0, 0, 30};
+    vec3d_t c = {0, 0, 0};
+    vec3d_t norm = normalize(vec(sub(b, a), sub(c, a)));
     triangle_t triangle_1 = {a, b, c, norm};
+    a = (vec3d_t){20, 0, 40};
+    b = (vec3d_t){60, 0, 50};
+    c = (vec3d_t){5, 0, 5};
+    norm = normalize(vec(sub(b, a), sub(c, a)));
+    triangle_t triangle_2 = {a, b, c, norm};
 
     while (running) {
 
@@ -372,22 +395,40 @@ int main (int argc, char *argv[]) {
             if (e.type == SDL_QUIT) running = 0;
         }
 
-        triangle_1.a.x = triangle_1.a.x * cos(M_PI/180) - triangle_1.a.y * sin(M_PI/180);
-        triangle_1.a.y = triangle_1.a.x * sin(M_PI/180) + triangle_1.a.y * cos(M_PI/180);
+        //triangle_1.a.x += 0.5;
+        //triangle_1.normal = normalize(vec(sub(b, a), sub(c, a)));
 
-        triangle_1.b.x = triangle_1.b.x * cos(M_PI/180) - triangle_1.b.y * sin(M_PI/180);
-        triangle_1.b.y = triangle_1.b.x * sin(M_PI/180) + triangle_1.b.y * cos(M_PI/180);
+        double angle_step = M_PI / 180 ;
+        /*
+        triangle_1.a.x = triangle_1.a.x * cos(angle_step) - triangle_1.a.y * sin(angle_step);
+        triangle_1.a.y = triangle_1.a.x * sin(angle_step) + triangle_1.a.y * cos(angle_step);
 
-        triangle_1.c.x = triangle_1.c.x * cos(M_PI/180) - triangle_1.c.y * sin(M_PI/180);
-        triangle_1.c.y = triangle_1.c.x * sin(M_PI/180) + triangle_1.c.y * cos(M_PI/180);
+        triangle_1.b.x = triangle_1.b.x * cos(angle_step) - triangle_1.b.y * sin(angle_step);
+        triangle_1.b.y = triangle_1.b.x * sin(angle_step) + triangle_1.b.y * cos(angle_step);
+
+        triangle_1.c.x = triangle_1.c.x * cos(angle_step) - triangle_1.c.y * sin(angle_step);
+        triangle_1.c.y = triangle_1.c.x * sin(angle_step) + triangle_1.c.y * cos(angle_step);
 
         triangle_1.normal = vec(sub(triangle_1.b, triangle_1.a), sub(triangle_1.c,triangle_1.a));
-        
-        render_triangle(triangle_1, tex);
+        */
+       time_t oldt = time(NULL);
+        render_triangles(triangoli, ntriangoli, tex);
+        printf("render finished\n");
+        time_t delta = time(NULL) - oldt;
+        printf("rendered in: %lds, average time per triangle: %f, target 30fps time: %f, ratio: %.0f\n", delta, (float) delta/ntriangoli, (float)1/30/ntriangoli, (float)delta*30);
+
+        //printf("triangles passed by stl_parse function\n");
+        //for(int i = 0; i < ntriangoli; i++) {
+        //   render_triangle(triangoli[i], tex);
+        //    printf("rendered triangle %d\n", i);
+        //    //printf(" %f,%f,%f :: %f,%f,%f : %f,%f,%f : %f,%f,%f\n", triangoli[i].normal.x, triangoli[i].normal.y, triangoli[i].normal.z, triangoli[i].a.x, triangoli[i].a.y, triangoli[i].a.z, triangoli[i].b.x, triangoli[i].b.y, triangoli[i].b.z, triangoli[i].c.x, triangoli[i].c.y, triangoli[i].c.z);
+        //}
+        //render_triangle(triangle_1, tex);
+        //render_triangle(triangle_2, tex);
         //render_sphere_ortho(sfera1, tex);
         SDL_RenderClear(ren);
         SDL_RenderCopy(ren, tex, NULL, NULL);
-        
+        draw_axis_ticks(ren);
         SDL_RenderPresent(ren);
 
         //usleep(1000);
