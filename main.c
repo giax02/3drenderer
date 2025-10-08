@@ -414,7 +414,7 @@ int main (int argc, char *argv[]) {
        time_t oldt = time(NULL);
         render_triangles(triangoli, ntriangoli, tex);
         printf("render finished\n");
-        time_t delta = time(NULL) - oldt;
+        time_t delta = time(NULL) - oldt; //test
         printf("rendered in: %lds, average time per triangle: %f, target 30fps time: %f, ratio: %.0f\n", delta, (float) delta/ntriangoli, (float)1/30/ntriangoli, (float)delta*30);
 
         //printf("triangles passed by stl_parse function\n");
