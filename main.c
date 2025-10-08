@@ -365,7 +365,7 @@ int main (int argc, char *argv[]) {
     char str[] = "test";
 
     SDL_Init(SDL_INIT_VIDEO);
-    SDL_Window *win = SDL_CreateWindow("raycaster di giacomol02",
+    SDL_Window *win = SDL_CreateWindow("3drenderer - giax02",
     SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
     WIDTH, HEIGTH, 0);
     SDL_Renderer *ren = SDL_CreateRenderer(win, -1, 0);
